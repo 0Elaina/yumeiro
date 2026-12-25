@@ -1,0 +1,59 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-ci.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, Typecheck & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version-file: backend/.python-version
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Sync dependencies
+        run: uv --directory backend sync --frozen --dev
+
+      - name: Ruff lint
+        run: uv --directory backend run ruff check .
+
+      - name: Ruff format check
+        run: uv --directory backend run ruff format --check .
+
+      - name: Basedpyright typecheck
+        run: uv --directory backend run basedpyright
+
+      - name: Alembic single-head check
+        run: |
+          head_count=$(uv --directory backend run alembic heads | grep -c "(head)" || true)
+          if [ "$head_count" -gt 1 ]; then
+            echo "Detected multiple Alembic migration heads ($head_count)"
+            uv --directory backend run alembic heads
+            exit 1
+          fi
+
+      - name: Pytest
+        run: uv --directory backend run pytest
